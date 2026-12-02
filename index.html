@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <!-- iPhone PWA / ホーム画面追加対応 -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Iパス単語帳">
+  <title>Iパス対策 自分専用単語帳</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'media',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+              900: '#312e81',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* カスタムCSS：3Dカードフリップとセーフエリア調整 */
+    body {
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+
+    .perspective-1000 {
+      perspective: 1000px;
+    }
+
+    .transform-style-3d {
+      transform-style: preserve-3d;
+      transition: transform 0.55s cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    .backface-hidden {
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+
+    .rotate-y-180 {
+      transform: rotateY(180deg);
+    }
+
+    /* スクロールバー非表示（横スクロールや内部スクロール用） */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* トーストアニメーション */
+    @keyframes slideUp {
+      from { transform: translate(-50%, 100%); opacity: 0; }
+      to { transform: translate(-50%, 0); opacity: 1; }
+    }
+    .toast-enter {
+      animation: slideUp 0.3s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col font-sans select-none">
+
+  <!-- ヘッダー -->
+  <header class="sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 py-3">
+    <div class="max-w-2xl mx-auto flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <button id="backBtn" onclick="navigateToHome()" class="hidden p-2 -ml-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition">
+          <i data-lucide="chevron-left" class="w-6 h-6 text-brand-600 dark:text-brand-400"></i>
+        </button>
+        <div>
+          <h1 id="headerTitle" class="text-lg font-bold tracking-tight flex items-center gap-2">
+            <span class="bg-brand-600 text-white p-1.5 rounded-lg inline-flex">
+              <i data-lucide="layers" class="w-4 h-4"></i>
+            </span>
+            Iパス単語帳
+          </h1>
+          <p id="headerSubtitle" class="text-xs text-slate-500 dark:text-slate-400 hidden"></p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <!-- バックアップ / 設定ボタン -->
+        <button onclick="openBackupModal()" class="p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition" title="データ管理・バックアップ">
+          <i data-lucide="database" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ領域 -->
+  <main class="flex-1 max-w-2xl w-full mx-auto px-4 py-5 pb-28">
+
+    <!-- ==================== 1. ホーム画面（グループ一覧） ==================== -->
+    <section id="homeView" class="space-y-5">
+      <!-- 全体進捗サマリー -->
+      <div class="bg-gradient-to-br from-brand-600 to-indigo-700 rounded-2xl p-5 text-white shadow-lg shadow-brand-500/20">
+        <div class="flex justify-between items-start mb-3">
+          <div>
+            <p class="text-brand-100 text-xs font-medium uppercase tracking-wider">ITパスポート合格への道</p>
+            <h2 class="text-2xl font-bold mt-0.5" id="totalProgressText">0 / 0 枚 習得</h2>
+          </div>
+          <span class="bg-white/20 backdrop-blur-sm px-3 py-1 rounded-full text-sm font-bold" id="totalPercentBadge">0%</span>
+        </div>
+        <div class="w-full bg-black/20 rounded-full h-2.5 overflow-hidden">
+          <div id="totalProgressBar" class="bg-emerald-400 h-full rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- グループ一覧ヘッダー -->
+      <div class="flex items-center justify-between pt-1">
+        <h3 class="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">学習グループ（分野別）</h3>
+        <button onclick="openGroupModal()" class="inline-flex items-center gap-1.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm active:scale-95 transition">
+          <i data-lucide="folder-plus" class="w-4 h-4"></i>
+          新規グループ
+        </button>
+      </div>
+
+      <!-- グループリストコンテナ -->
+      <div id="groupList" class="grid grid-cols-1 gap-3.5">
+        <!-- JSで動的に描画 -->
+      </div>
+    </section>
+
+    <!-- ==================== 2. グループ詳細画面（カード一覧） ==================== -->
+    <section id="groupDetailView" class="hidden space-y-4">
+      <!-- 学習スタートアクションカード -->
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <span class="text-xs text-slate-500 dark:text-slate-400">習得状況</span>
+            <p class="text-lg font-bold" id="groupStatsText">0 / 0 枚 覚えた</p>
+          </div>
+          <button onclick="openCardModal()" class="inline-flex items-center gap-1.5 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-sm font-semibold px-3.5 py-2.5 rounded-xl active:scale-95 transition">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            カード追加
+          </button>
+        </div>
+
+        <!-- 学習オプション -->
+        <div class="flex flex-wrap items-center gap-3 pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer py-1">
+            <input type="checkbox" id="optUnmasteredOnly" class="rounded text-brand-600 focus:ring-brand-500 w-4 h-4">
+            <span class="font-medium text-slate-700 dark:text-slate-300">未習得のみ出題</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer py-1">
+            <input type="checkbox" id="optShuffle" checked class="rounded text-brand-600 focus:ring-brand-500 w-4 h-4">
+            <span class="font-medium text-slate-700 dark:text-slate-300">シャッフル出題</span>
+          </label>
+        </div>
+
+        <button onclick="startStudySession()" class="w-full py-3.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-md shadow-brand-500/20 flex items-center justify-center gap-2 active:scale-[0.99] transition">
+          <i data-lucide="play" class="w-5 h-5 fill-current"></i>
+          暗記モードを開始する
+        </button>
+      </div>
+
+      <!-- 検索バー -->
+      <div class="relative">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+        <input type="text" id="cardSearchInput" oninput="renderCardList()" placeholder="キーワードでカードを検索..." class="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+      </div>
+
+      <!-- カード一覧 -->
+      <div id="cardList" class="space-y-3">
+        <!-- JSで動的に描画 -->
+      </div>
+    </section>
+
+    <!-- ==================== 3. 学習（暗記）モード画面 ==================== -->
+    <section id="studyView" class="hidden flex flex-col h-[calc(100vh-120px)] max-h-[720px]">
+      <!-- 進捗バー -->
+      <div class="flex items-center gap-3 mb-4">
+        <span id="studyCounter" class="text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">1 / 10</span>
+        <div class="flex-1 bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+          <div id="studyProgressBar" class="bg-brand-600 h-full transition-all duration-300" style="width: 10%"></div>
+        </div>
+        <button onclick="exitStudyMode()" class="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-1">
+          終了
+        </button>
+      </div>
+
+      <!-- 3Dフリップカード領域 -->
+      <div class="flex-1 perspective-1000 relative mb-5 cursor-pointer" onclick="flipCard()">
+        <div id="flashcardInner" class="w-full h-full relative transform-style-3d">
+          
+          <!-- 表面（問題） -->
+          <div class="absolute inset-0 backface-hidden bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl p-6 flex flex-col justify-between overflow-y-auto">
+            <div class="flex items-center justify-between">
+              <span class="px-2.5 py-1 bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 text-xs font-bold rounded-lg">問題（表面）</span>
+              <span id="studyCardStatusBadge" class="text-xs font-medium px-2 py-0.5 rounded-md"></span>
+            </div>
+
+            <div class="my-auto py-4 flex flex-col items-center text-center gap-4">
+              <p id="studyFrontText" class="text-xl sm:text-2xl font-bold leading-relaxed whitespace-pre-wrap select-text"></p>
+              <div id="studyFrontImageWrap" class="hidden w-full flex justify-center">
+                <img id="studyFrontImage" src="" alt="問題画像" onclick="event.stopPropagation(); openImageZoom(this.src)" class="max-h-52 sm:max-h-64 rounded-xl object-contain border border-slate-200 dark:border-slate-700 shadow-sm cursor-zoom-in">
+              </div>
+            </div>
+
+            <p class="text-center text-xs text-slate-400 flex items-center justify-center gap-1">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> タップして答えを表示
+            </p>
+          </div>
+
+          <!-- 裏面（解答・解説） -->
+          <div class="absolute inset-0 backface-hidden rotate-y-180 bg-indigo-50/40 dark:bg-slate-900 border-2 border-brand-500/50 rounded-3xl shadow-xl p-6 flex flex-col justify-between overflow-y-auto">
+            <div class="flex items-center justify-between">
+              <span class="px-2.5 py-1 bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 text-xs font-bold rounded-lg">解答・解説（裏面）</span>
+              <button onclick="event.stopPropagation(); editCurrentStudyCard()" class="text-xs text-slate-400 hover:text-brand-600 flex items-center gap-1 p-1">
+                <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> 編集
+              </button>
+            </div>
+
+            <div class="my-auto py-4 flex flex-col items-center text-center gap-4">
+              <p id="studyBackText" class="text-lg sm:text-xl font-bold leading-relaxed whitespace-pre-wrap text-slate-800 dark:text-slate-100 select-text"></p>
+              <div id="studyBackImageWrap" class="hidden w-full flex justify-center">
+                <img id="studyBackImage" src="" alt="解答画像" onclick="event.stopPropagation(); openImageZoom(this.src)" class="max-h-52 sm:max-h-64 rounded-xl object-contain border border-slate-200 dark:border-slate-700 shadow-sm cursor-zoom-in">
+              </div>
+            </div>
+
+            <p class="text-center text-xs text-slate-400">下のボタンで定着度を選択</p>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- 判定ボタンエリア -->
+      <div class="grid grid-cols-2 gap-3">
+        <button onclick="markCardResult(false)" class="py-4 px-4 bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 font-bold rounded-2xl flex items-center justify-center gap-2 active:scale-95 transition border border-amber-200 dark:border-amber-800/50">
+          <i data-lucide="rotate-ccw" class="w-5 h-5"></i>
+          もう一度
+        </button>
+        <button onclick="markCardResult(true)" class="py-4 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 active:scale-95 transition">
+          <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+          覚えた！
+        </button>
+      </div>
+    </section>
+
+    <!-- 学習完了画面 -->
+    <section id="studyCompleteView" class="hidden text-center py-12 space-y-6">
+      <div class="w-20 h-20 bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 rounded-full flex items-center justify-center mx-auto shadow-inner">
+        <i data-lucide="trophy" class="w-10 h-10"></i>
+      </div>
+      <div class="space-y-2">
+        <h2 class="text-2xl font-bold">お疲れ様でした、大佐！</h2>
+        <p id="studySummaryText" class="text-slate-600 dark:text-slate-400 text-sm"></p>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-3 justify-center max-w-xs mx-auto pt-2">
+        <button onclick="startStudySession()" class="w-full py-3 bg-brand-600 text-white font-bold rounded-xl shadow active:scale-95 transition">
+          もう一度周回する
+        </button>
+        <button onclick="exitStudyMode()" class="w-full py-3 bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold rounded-xl active:scale-95 transition">
+          一覧に戻る
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== モーダル類 ==================== -->
+
+  <!-- 1. グループ作成・編集モーダル -->
+  <div id="groupModal" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-5 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between">
+        <h3 id="groupModalTitle" class="text-lg font-bold">新規グループ作成</h3>
+        <button onclick="closeGroupModal()" class="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <input type="hidden" id="editGroupId">
+      <div>
+        <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">グループ名（例：ネットワーク、セキュリティ、財務会計）</label>
+        <input type="text" id="groupNameInput" placeholder="グループ名を入力" class="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-brand-500">
+      </div>
+      <div class="flex gap-3 pt-2">
+        <button onclick="closeGroupModal()" class="flex-1 py-3 bg-slate-100 dark:bg-slate-800 font-semibold rounded-xl">キャンセル</button>
+        <button onclick="saveGroup()" class="flex-1 py-3 bg-brand-600 text-white font-bold rounded-xl shadow-md">保存する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 単語カード作成・編集モーダル（画像貼り付け対応） -->
+  <div id="cardModal" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-6 space-y-5 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between sticky top-0 bg-white dark:bg-slate-900 pb-2 z-10 border-b border-slate-100 dark:border-slate-800">
+        <h3 id="cardModalTitle" class="text-lg font-bold">新しい単語カード</h3>
+        <button onclick="closeCardModal()" class="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <input type="hidden" id="editCardId">
+
+      <!-- 表面（問題） -->
+      <div class="space-y-2">
+        <label class="flex items-center justify-between text-xs font-bold text-brand-600 dark:text-brand-400">
+          <span>表面（問題・用語）</span>
+          <span class="text-slate-400 font-normal">テキストまたは画像どちらか必須</span>
+        </label>
+        <textarea id="cardFrontText" rows="3" placeholder="例：公開鍵暗号方式で、暗号化に使う鍵はどれ？" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+        
+        <!-- 表面画像アップロード -->
+        <div class="flex items-center gap-2">
+          <label class="flex-1 cursor-pointer inline-flex items-center justify-center gap-2 py-2.5 px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl text-xs font-semibold transition">
+            <i data-lucide="image-plus" class="w-4 h-4 text-brand-600"></i>
+            <span>表面の画像を添付（写真/スクショ）</span>
+            <input type="file" accept="image/*" class="hidden" onchange="handleImageUpload(event, 'front')">
+          </label>
+          <button type="button" id="removeFrontImgBtn" onclick="clearCardImage('front')" class="hidden p-2.5 bg-rose-100 dark:bg-rose-950 text-rose-600 rounded-xl" title="画像を削除">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="frontImgPreviewWrap" class="hidden relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-2 text-center">
+          <img id="frontImgPreview" src="" class="max-h-40 mx-auto rounded-lg object-contain">
+        </div>
+      </div>
+
+      <!-- 裏面（解答・解説） -->
+      <div class="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+        <label class="block text-xs font-bold text-emerald-600 dark:text-emerald-400">裏面（解答・解説・図解）</label>
+        <textarea id="cardBackText" rows="4" placeholder="例：受信者の『公開鍵』で暗号化し、受信者の『秘密鍵』で復号する。" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+
+        <!-- 裏面画像アップロード -->
+        <div class="flex items-center gap-2">
+          <label class="flex-1 cursor-pointer inline-flex items-center justify-center gap-2 py-2.5 px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl text-xs font-semibold transition">
+            <i data-lucide="image-plus" class="w-4 h-4 text-emerald-600"></i>
+            <span>裏面の画像を添付（図解/解説スクショ）</span>
+            <input type="file" accept="image/*" class="hidden" onchange="handleImageUpload(event, 'back')">
+          </label>
+          <button type="button" id="removeBackImgBtn" onclick="clearCardImage('back')" class="hidden p-2.5 bg-rose-100 dark:bg-rose-950 text-rose-600 rounded-xl" title="画像を削除">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="backImgPreviewWrap" class="hidden relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-2 text-center">
+          <img id="backImgPreview" src="" class="max-h-40 mx-auto rounded-lg object-contain">
+        </div>
+      </div>
+
+      <div class="flex gap-3 pt-3 sticky bottom-0 bg-white dark:bg-slate-900">
+        <button onclick="closeCardModal()" class="flex-1 py-3 bg-slate-100 dark:bg-slate-800 font-semibold rounded-xl">キャンセル</button>
+        <button onclick="saveCard()" class="flex-1 py-3 bg-brand-600 text-white font-bold rounded-xl shadow-md">カードを保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. データ管理・バックアップモーダル -->
+  <div id="backupModal" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-5 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold flex items-center gap-2">
+          <i data-lucide="database" class="w-5 h-5 text-brand-600"></i>
+          データ管理・バックアップ
+        </h3>
+        <button onclick="closeBackupModal()" class="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+        画像を含むすべての単語帳データは端末内の大容量データベース（IndexedDB）に自動保存されます。機種変更やブラウザの履歴削除に備えて、定期的にJSONファイルでバックアップを保存できます。
+      </p>
+
+      <div class="space-y-3">
+        <button onclick="exportDataJSON()" class="w-full py-3.5 px-4 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm active:scale-95 transition">
+          <i data-lucide="download" class="w-5 h-5"></i>
+          バックアップを書き出す (JSON)
+        </button>
+
+        <label class="w-full py-3.5 px-4 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition">
+          <i data-lucide="upload" class="w-5 h-5 text-brand-600"></i>
+          バックアップから復元する
+          <input type="file" accept=".json" class="hidden" onchange="importDataJSON(event)">
+        </label>
+      </div>
+
+      <div class="pt-3 border-t border-slate-100 dark:border-slate-800">
+        <p class="text-[11px] text-slate-400 text-center">
+          💡 iPhoneのSafariで「共有ボタン → ホーム画面に追加」すると、全画面アプリとして快適に使えます！
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. 確認ダイアログ（alert/confirm代替のカスタムモーダル） -->
+  <div id="confirmModal" class="fixed inset-0 z-[60] hidden bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <h4 id="confirmTitle" class="text-lg font-bold">確認</h4>
+      <p id="confirmMessage" class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed"></p>
+      <div class="flex gap-3 pt-2">
+        <button id="confirmCancelBtn" class="flex-1 py-2.5 bg-slate-100 dark:bg-slate-800 font-semibold rounded-xl">キャンセル</button>
+        <button id="confirmOkBtn" class="flex-1 py-2.5 bg-rose-600 text-white font-bold rounded-xl">実行する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. 画像拡大モーダル（図解細部確認用） -->
+  <div id="imageZoomModal" onclick="closeImageZoom()" class="fixed inset-0 z-[70] hidden bg-black/90 flex items-center justify-center p-4 cursor-zoom-out">
+    <img id="zoomedImage" src="" class="max-w-full max-h-full rounded-xl object-contain shadow-2xl">
+    <button class="absolute top-6 right-6 bg-white/20 text-white p-2.5 rounded-full backdrop-blur-md">
+      <i data-lucide="x" class="w-6 h-6"></i>
+    </button>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] hidden bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-5 py-3 rounded-full text-sm font-bold shadow-xl flex items-center gap-2 whitespace-nowrap">
+    <span id="toastMessage">保存しました</span>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * IndexedDB 永続化ラッパー（無制限のカード＆画像データを安全に保存）
+     * ============================================================================
+     */
+    const DB_NAME = 'IPassFlashcardDB';
+    const DB_VERSION = 1;
+    let db = null;
+
+    function initDB() {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+        request.onupgradeneeded = (event) => {
+          const database = event.target.result;
+          if (!database.objectStoreNames.contains('groups')) {
+            database.createObjectStore('groups', { keyPath: 'id' });
+          }
+          if (!database.objectStoreNames.contains('cards')) {
+            const cardStore = database.createObjectStore('cards', { keyPath: 'id' });
+            cardStore.createIndex('groupId', 'groupId', { unique: false });
+          }
+        };
+
+        request.onsuccess = (event) => {
+          db = event.target.result;
+          resolve(db);
+        };
+
+        request.onerror = (event) => {
+          console.error('IndexedDB error:', event.target.error);
+          reject(event.target.error);
+        };
+      });
+    }
+
+    function dbGetAll(storeName) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const store = tx.objectStore(storeName);
+        const req = store.getAll();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function dbPut(storeName, item) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        const req = store.put(item);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function dbDelete(storeName, id) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        const req = store.delete(id);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    /**
+     * ============================================================================
+     * アプリケーション状態管理
+     * ============================================================================
+     */
+    let state = {
+      groups: [],
+      cards: [],
+      currentGroupId: null,
+      // カード編集用の一時画像データ (Base64 DataURL)
+      tempFrontImg: null,
+      tempBackImg: null,
+      // 学習モード状態
+      studyQueue: [],
+      studyIndex: 0,
+      isFlipped: false,
+      sessionMasteredCount: 0
+    };
+
+    // 初回起動時のITパスポート3分野デフォルトデータ
+    async function seedInitialDataIfEmpty() {
+      const existingGroups = await dbGetAll('groups');
+      if (existingGroups.length > 0) return;
+
+      const now = Date.now();
+      const defaultGroups = [
+        { id: 'grp_strategy', name: 'ストラテジ系（経営・法務）', createdAt: now },
+        { id: 'grp_management', name: 'マネジメント系（開発・運用）', createdAt: now + 1 },
+        { id: 'grp_technology', name: 'テクノロジ系（IT技術・セキュリティ）', createdAt: now + 2 }
+      ];
+
+      const sampleCards = [
+        {
+          id: 'card_sample_1',
+          groupId: 'grp_strategy',
+          frontText: 'SWOT分析の4つの要素とは？',
+          frontImg: null,
+          backText: '・Strength（強み）\n・Weakness（弱み）\n・Opportunity（機会）\n・Threat（脅威）\n\n内部環境（強み・弱み）と外部環境（機会・脅威）に分けて経営戦略を分析する手法。',
+          backImg: null,
+          mastered: false,
+          createdAt: now
+        },
+        {
+          id: 'card_sample_2',
+          groupId: 'grp_management',
+          frontText: 'アジャイル開発で、短い期間（1〜4週間）の反復開発単位を何と呼ぶ？',
+          frontImg: null,
+          backText: 'スプリント（Sprint）またはイテレーション\n\n仕様変更に柔軟に対応できる開発手法（スクラムなど）で使われる。',
+          backImg: null,
+          mastered: false,
+          createdAt: now + 1
+        },
+        {
+          id: 'card_sample_3',
+          groupId: 'grp_technology',
+          frontText: '公開鍵暗号方式で「送信者が暗号化」に使う鍵と「受信者が復号」に使う鍵は？',
+          frontImg: null,
+          backText: '暗号化：受信者の『公開鍵』\n復号：受信者の『秘密鍵』\n\n※デジタル署名では逆（送信者の秘密鍵で署名→公開鍵で検証）になるので注意！',
+          backImg: null,
+          mastered: false,
+          createdAt: now + 2
+        }
+      ];
+
+      for (const g of defaultGroups) await dbPut('groups', g);
+      for (const c of sampleCards) await dbPut('cards', c);
+    }
+
+    async function loadAllData() {
+      state.groups = await dbGetAll('groups');
+      state.cards = await dbGetAll('cards');
+      state.groups.sort((a, b) => a.createdAt - b.createdAt);
+      state.cards.sort((a, b) => b.createdAt - a.createdAt);
+    }
+
+    /**
+     * ============================================================================
+     * 画像リサイズ＆圧縮処理（スマホ写真でも容量を圧迫せず無制限登録可能にする）
+     * ============================================================================
+     */
+    function compressImageFile(file, maxWidth = 1024, quality = 0.78) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            let width = img.width;
+            let height = img.height;
+
+            if (width > maxWidth) {
+              height = Math.round((height * maxWidth) / width);
+              width = maxWidth;
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+
+            // JPEGとして圧縮出力
+            const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+            resolve(compressedDataUrl);
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleImageUpload(event, side) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      try {
+        showToast('画像を最適化中...');
+        const compressed = await compressImageFile(file);
+        if (side === 'front') {
+          state.tempFrontImg = compressed;
+          document.getElementById('frontImgPreview').src = compressed;
+          document.getElementById('frontImgPreviewWrap').classList.remove('hidden');
+          document.getElementById('removeFrontImgBtn').classList.remove('hidden');
+        } else {
+          state.tempBackImg = compressed;
+          document.getElementById('backImgPreview').src = compressed;
+          document.getElementById('backImgPreviewWrap').classList.remove('hidden');
+          document.getElementById('removeBackImgBtn').classList.remove('hidden');
+        }
+        showToast('画像を添付しました');
+      } catch (err) {
+        console.error(err);
+        showToast('画像の読み込みに失敗しました');
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    function clearCardImage(side) {
+      if (side === 'front') {
+        state.tempFrontImg = null;
+        document.getElementById('frontImgPreviewWrap').classList.add('hidden');
+        document.getElementById('removeFrontImgBtn').classList.add('hidden');
+      } else {
+        state.tempBackImg = null;
+        document.getElementById('backImgPreviewWrap').classList.add('hidden');
+        document.getElementById('removeBackImgBtn').classList.add('hidden');
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 画面ナビゲーション＆描画ロジック
+     * ============================================================================
+     */
+    function hideAllViews() {
+      document.getElementById('homeView').classList.add('hidden');
+      document.getElementById('groupDetailView').classList.add('hidden');
+      document.getElementById('studyView').classList.add('hidden');
+      document.getElementById('studyCompleteView').classList.add('hidden');
+    }
+
+    function navigateToHome() {
+      state.currentGroupId = null;
+      hideAllViews();
+      document.getElementById('homeView').classList.remove('hidden');
+      document.getElementById('backBtn').classList.add('hidden');
+      document.getElementById('headerTitle').innerHTML = `
+        <span class="bg-brand-600 text-white p-1.5 rounded-lg inline-flex">
+          <i data-lucide="layers" class="w-4 h-4"></i>
+        </span>
+        Iパス単語帳
+      `;
+      document.getElementById('headerSubtitle').classList.add('hidden');
+      renderHomeView();
+      lucide.createIcons();
+    }
+
+    function openGroupDetail(groupId) {
+      state.currentGroupId = groupId;
+      const group = state.groups.find(g => g.id === groupId);
+      if (!group) return navigateToHome();
+
+      hideAllViews();
+      document.getElementById('groupDetailView').classList.remove('hidden');
+      document.getElementById('backBtn').classList.remove('hidden');
+      document.getElementById('headerTitle').textContent = group.name;
+      document.getElementById('cardSearchInput').value = '';
+      
+      renderGroupDetailView();
+      lucide.createIcons();
+    }
+
+    function renderHomeView() {
+      const totalCards = state.cards.length;
+      const masteredCards = state.cards.filter(c => c.mastered).length;
+      const percent = totalCards === 0 ? 0 : Math.round((masteredCards / totalCards) * 100);
+
+      document.getElementById('totalProgressText').textContent = `${masteredCards} / ${totalCards} 枚 習得`;
+      document.getElementById('totalPercentBadge').textContent = `${percent}%`;
+      document.getElementById('totalProgressBar').style.width = `${percent}%`;
+
+      const listEl = document.getElementById('groupList');
+      if (state.groups.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-12 bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700">
+            <p class="text-slate-500 text-sm mb-3">まだグループがありません</p>
+            <button onclick="openGroupModal()" class="px-4 py-2 bg-brand-600 text-white text-sm font-bold rounded-xl">最初のグループを作成</button>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = state.groups.map(group => {
+        const groupCards = state.cards.filter(c => c.groupId === group.id);
+        const gTotal = groupCards.length;
+        const gMastered = groupCards.filter(c => c.mastered).length;
+        const gPercent = gTotal === 0 ? 0 : Math.round((gMastered / gTotal) * 100);
+
+        return `
+          <div onclick="openGroupDetail('${group.id}')" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-brand-400 dark:hover:border-brand-600 transition cursor-pointer active:scale-[0.99]">
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-950 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
+                  <i data-lucide="folder" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <h4 class="font-bold text-base text-slate-800 dark:text-slate-100 leading-snug">${escapeHtml(group.name)}</h4>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${gTotal} 枚のカード（習得 ${gMastered} 枚）</p>
+                </div>
+              </div>
+              
+              <div class="flex items-center gap-1" onclick="event.stopPropagation()">
+                <button onclick="openGroupModal('${group.id}')" class="p-2 text-slate-400 hover:text-brand-600 rounded-lg" title="名前変更">
+                  <i data-lucide="pencil" class="w-4 h-4"></i>
+                </button>
+                <button onclick="confirmDeleteGroup('${group.id}')" class="p-2 text-slate-400 hover:text-rose-600 rounded-lg" title="削除">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <div class="flex-1 bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+                <div class="bg-brand-600 h-full rounded-full transition-all duration-300" style="width: ${gPercent}%"></div>
+              </div>
+              <span class="text-xs font-bold text-slate-600 dark:text-slate-400 w-9 text-right">${gPercent}%</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function renderGroupDetailView() {
+      const groupCards = state.cards.filter(c => c.groupId === state.currentGroupId);
+      const mastered = groupCards.filter(c => c.mastered).length;
+      document.getElementById('groupStatsText').textContent = `${mastered} / ${groupCards.length} 枚 覚えた`;
+      document.getElementById('headerSubtitle').textContent = `全 ${groupCards.length} 枚`;
+      document.getElementById('headerSubtitle').classList.remove('hidden');
+      renderCardList();
+    }
+
+    function renderCardList() {
+      const keyword = document.getElementById('cardSearchInput').value.trim().toLowerCase();
+      let groupCards = state.cards.filter(c => c.groupId === state.currentGroupId);
+      
+      if (keyword) {
+        groupCards = groupCards.filter(c => 
+          (c.frontText && c.frontText.toLowerCase().includes(keyword)) ||
+          (c.backText && c.backText.toLowerCase().includes(keyword))
+        );
+      }
+
+      const listEl = document.getElementById('cardList');
+      if (groupCards.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-12 bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700">
+            <p class="text-slate-500 text-sm mb-3">${keyword ? '一致するカードが見つかりません' : 'このグループにはまだカードがありません'}</p>
+            ${!keyword ? `<button onclick="openCardModal()" class="px-4 py-2 bg-brand-600 text-white text-sm font-bold rounded-xl">最初のカードを追加</button>` : ''}
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = groupCards.map(card => {
+        const hasImages = card.frontImg || card.backImg;
+        return `
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <button onclick="toggleCardMastered('${card.id}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition ${card.mastered ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}">
+                  <i data-lucide="${card.mastered ? 'check-circle-2' : 'circle'}" class="w-3.5 h-3.5"></i>
+                  ${card.mastered ? '習得済' : '未習得'}
+                </button>
+                ${hasImages ? `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-indigo-50 dark:bg-indigo-950/60 text-brand-600 dark:text-brand-400"><i data-lucide="image" class="w-3 h-3"></i> 画像あり</span>` : ''}
+              </div>
+
+              <div class="flex items-center gap-1">
+                <button onclick="openCardModal('${card.id}')" class="p-1.5 text-slate-400 hover:text-brand-600 rounded-lg" title="編集">
+                  <i data-lucide="edit-3" class="w-4 h-4"></i>
+                </button>
+                <button onclick="confirmDeleteCard('${card.id}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg" title="削除">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <p class="font-bold text-sm text-slate-900 dark:text-slate-100 line-clamp-2">${escapeHtml(card.frontText || '（画像問題）')}</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 border-l-2 border-slate-200 dark:border-slate-700 pl-2.5">${escapeHtml(card.backText || '（画像解答）')}</p>
+            </div>
+
+            ${hasImages ? `
+              <div class="flex gap-2 pt-1">
+                ${card.frontImg ? `<img src="${card.frontImg}" onclick="openImageZoom(this.src)" class="h-14 w-20 object-cover rounded-lg border border-slate-200 dark:border-slate-700 cursor-zoom-in" title="表面画像">` : ''}
+                ${card.backImg ? `<img src="${card.backImg}" onclick="openImageZoom(this.src)" class="h-14 w-20 object-cover rounded-lg border border-slate-200 dark:border-slate-700 cursor-zoom-in" title="裏面画像">` : ''}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    /**
+     * ============================================================================
+     * グループ CRUD 操作
+     * ============================================================================
+     */
+    function openGroupModal(groupId = null) {
+      document.getElementById('editGroupId').value = groupId || '';
+      if (groupId) {
+        const g = state.groups.find(item => item.id === groupId);
+        document.getElementById('groupModalTitle').textContent = 'グループ名の変更';
+        document.getElementById('groupNameInput').value = g ? g.name : '';
+      } else {
+        document.getElementById('groupModalTitle').textContent = '新規グループ作成';
+        document.getElementById('groupNameInput').value = '';
+      }
+      document.getElementById('groupModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('groupNameInput').focus(), 100);
+    }
+
+    function closeGroupModal() {
+      document.getElementById('groupModal').classList.add('hidden');
+    }
+
+    async function saveGroup() {
+      const name = document.getElementById('groupNameInput').value.trim();
+      if (!name) {
+        showToast('グループ名を入力してください');
+        return;
+      }
+
+      const editId = document.getElementById('editGroupId').value;
+      if (editId) {
+        const existing = state.groups.find(g => g.id === editId);
+        if (existing) {
+          existing.name = name;
+          await dbPut('groups', existing);
+        }
+      } else {
+        const newGroup = {
+          id: 'grp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          name: name,
+          createdAt: Date.now()
+        };
+        await dbPut('groups', newGroup);
+      }
+
+      await loadAllData();
+      closeGroupModal();
+      renderHomeView();
+      showToast(editId ? 'グループ名を更新しました' : 'グループを作成しました');
+    }
+
+    function confirmDeleteGroup(groupId) {
+      const group = state.groups.find(g => g.id === groupId);
+      const count = state.cards.filter(c => c.groupId === groupId).length;
+      showConfirmDialog(
+        'グループの削除',
+        `「${group.name}」と中のカード（${count}枚）をすべて削除しますか？この操作は取り消せません。`,
+        async () => {
+          const cardsToDelete = state.cards.filter(c => c.groupId === groupId);
+          for (const c of cardsToDelete) {
+            await dbDelete('cards', c.id);
+          }
+          await dbDelete('groups', groupId);
+          await loadAllData();
+          renderHomeView();
+          showToast('グループを削除しました');
+        }
+      );
+    }
+
+    /**
+     * ============================================================================
+     * 単語カード CRUD 操作
+     * ============================================================================
+     */
+    function openCardModal(cardId = null) {
+      document.getElementById('editCardId').value = cardId || '';
+      clearCardImage('front');
+      clearCardImage('back');
+
+      if (cardId) {
+        const card = state.cards.find(c => c.id === cardId);
+        document.getElementById('cardModalTitle').textContent = '単語カードを編集';
+        document.getElementById('cardFrontText').value = card.frontText || '';
+        document.getElementById('cardBackText').value = card.backText || '';
+        
+        if (card.frontImg) {
+          state.tempFrontImg = card.frontImg;
+          document.getElementById('frontImgPreview').src = card.frontImg;
+          document.getElementById('frontImgPreviewWrap').classList.remove('hidden');
+          document.getElementById('removeFrontImgBtn').classList.remove('hidden');
+        }
+        if (card.backImg) {
+          state.tempBackImg = card.backImg;
+          document.getElementById('backImgPreview').src = card.backImg;
+          document.getElementById('backImgPreviewWrap').classList.remove('hidden');
+          document.getElementById('removeBackImgBtn').classList.remove('hidden');
+        }
+      } else {
+        document.getElementById('cardModalTitle').textContent = '新しい単語カード';
+        document.getElementById('cardFrontText').value = '';
+        document.getElementById('cardBackText').value = '';
+      }
+
+      document.getElementById('cardModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeCardModal() {
+      document.getElementById('cardModal').classList.add('hidden');
+    }
+
+    async function saveCard() {
+      const frontText = document.getElementById('cardFrontText').value.trim();
+      const backText = document.getElementById('cardBackText').value.trim();
+
+      if (!frontText && !state.tempFrontImg) {
+        showToast('表面のテキストか画像を入力してください');
+        return;
+      }
+      if (!backText && !state.tempBackImg) {
+        showToast('裏面のテキストか画像を入力してください');
+        return;
+      }
+
+      const editId = document.getElementById('editCardId').value;
+      if (editId) {
+        const existing = state.cards.find(c => c.id === editId);
+        if (existing) {
+          existing.frontText = frontText;
+          existing.backText = backText;
+          existing.frontImg = state.tempFrontImg;
+          existing.backImg = state.tempBackImg;
+          await dbPut('cards', existing);
+        }
+      } else {
+        const newCard = {
+          id: 'card_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          groupId: state.currentGroupId,
+          frontText: frontText,
+          frontImg: state.tempFrontImg,
+          backText: backText,
+          backImg: state.tempBackImg,
+          mastered: false,
+          createdAt: Date.now()
+        };
+        await dbPut('cards', newCard);
+      }
+
+      await loadAllData();
+      closeCardModal();
+
+      // 学習モード中の編集だった場合は表示を更新
+      if (!document.getElementById('studyView').classList.contains('hidden')) {
+        const updated = state.cards.find(c => c.id === editId);
+        if (updated) {
+          state.studyQueue[state.studyIndex] = updated;
+          renderCurrentStudyCard();
+        }
+      } else {
+        renderGroupDetailView();
+      }
+      showToast(editId ? 'カードを更新しました' : 'カードを追加しました');
+    }
+
+    async function toggleCardMastered(cardId) {
+      const card = state.cards.find(c => c.id === cardId);
+      if (!card) return;
+      card.mastered = !card.mastered;
+      await dbPut('cards', card);
+      renderGroupDetailView();
+    }
+
+    function confirmDeleteCard(cardId) {
+      showConfirmDialog(
+        'カードの削除',
+        'この単語カードを削除しますか？',
+        async () => {
+          await dbDelete('cards', cardId);
+          await loadAllData();
+          renderGroupDetailView();
+          showToast('カードを削除しました');
+        }
+      );
+    }
+
+    /**
+     * ============================================================================
+     * 3Dフリップ学習（暗記）モード
+     * ============================================================================
+     */
+    function startStudySession() {
+      const unmasteredOnly = document.getElementById('optUnmasteredOnly').checked;
+      const shuffle = document.getElementById('optShuffle').checked;
+
+      let pool = state.cards.filter(c => c.groupId === state.currentGroupId);
+      if (unmasteredOnly) {
+        pool = pool.filter(c => !c.mastered);
+      }
+
+      if (pool.length === 0) {
+        showToast(unmasteredOnly ? '未習得のカードはありません！素晴らしい！' : '出題できるカードがありません');
+        return;
+      }
+
+      if (shuffle) {
+        pool = [...pool].sort(() => Math.random() - 0.5);
+      }
+
+      state.studyQueue = pool;
+      state.studyIndex = 0;
+      state.isFlipped = false;
+      state.sessionMasteredCount = 0;
+
+      hideAllViews();
+      document.getElementById('studyView').classList.remove('hidden');
+      renderCurrentStudyCard();
+      lucide.createIcons();
+    }
+
+    function renderCurrentStudyCard() {
+      const card = state.studyQueue[state.studyIndex];
+      const total = state.studyQueue.length;
+      const currentNum = state.studyIndex + 1;
+
+      // フリップ状態をリセット
+      state.isFlipped = false;
+      document.getElementById('flashcardInner').classList.remove('rotate-y-180');
+
+      // 進捗バー
+      document.getElementById('studyCounter').textContent = `${currentNum} / ${total}`;
+      document.getElementById('studyProgressBar').style.width = `${(currentNum / total) * 100}%`;
+
+      // ステータスバッジ
+      const badge = document.getElementById('studyCardStatusBadge');
+      if (card.mastered) {
+        badge.textContent = '習得済';
+        badge.className = 'text-xs font-bold px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400';
+      } else {
+        badge.textContent = '未習得';
+        badge.className = 'text-xs font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500';
+      }
+
+      // 表面セット
+      document.getElementById('studyFrontText').textContent = card.frontText || '';
+      const frontImgWrap = document.getElementById('studyFrontImageWrap');
+      if (card.frontImg) {
+        document.getElementById('studyFrontImage').src = card.frontImg;
+        frontImgWrap.classList.remove('hidden');
+      } else {
+        frontImgWrap.classList.add('hidden');
+      }
+
+      // 裏面セット
+      document.getElementById('studyBackText').textContent = card.backText || '';
+      const backImgWrap = document.getElementById('studyBackImageWrap');
+      if (card.backImg) {
+        document.getElementById('studyBackImage').src = card.backImg;
+        backImgWrap.classList.remove('hidden');
+      } else {
+        backImgWrap.classList.add('hidden');
+      }
+    }
+
+    function flipCard() {
+      state.isFlipped = !state.isFlipped;
+      const inner = document.getElementById('flashcardInner');
+      if (state.isFlipped) {
+        inner.classList.add('rotate-y-180');
+      } else {
+        inner.classList.remove('rotate-y-180');
+      }
+    }
+
+    async function markCardResult(isMastered) {
+      const card = state.studyQueue[state.studyIndex];
+      card.mastered = isMastered;
+      await dbPut('cards', card);
+
+      // state.cards側も同期
+      const idx = state.cards.findIndex(c => c.id === card.id);
+      if (idx !== -1) state.cards[idx].mastered = isMastered;
+
+      if (isMastered) state.sessionMasteredCount++;
+
+      // 次のカードへ
+      if (state.studyIndex + 1 < state.studyQueue.length) {
+        state.studyIndex++;
+        renderCurrentStudyCard();
+      } else {
+        // 全問終了
+        hideAllViews();
+        document.getElementById('studyCompleteView').classList.remove('hidden');
+        document.getElementById('studySummaryText').textContent = 
+          `今回の周回：${state.studyQueue.length} 問中 ${state.sessionMasteredCount} 問を「覚えた！」にしました。`;
+        lucide.createIcons();
+      }
+    }
+
+    function editCurrentStudyCard() {
+      const card = state.studyQueue[state.studyIndex];
+      if (card) openCardModal(card.id);
+    }
+
+    function exitStudyMode() {
+      openGroupDetail(state.currentGroupId);
+    }
+
+    /**
+     * ============================================================================
+     * バックアップ（JSONエクスポート / インポート）
+     * ============================================================================
+     */
+    function openBackupModal() {
+      document.getElementById('backupModal').classList.remove('hidden');
+    }
+
+    function closeBackupModal() {
+      document.getElementById('backupModal').classList.add('hidden');
+    }
+
+    function exportDataJSON() {
+      const payload = {
+        app: 'IPassFlashcardApp',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        groups: state.groups,
+        cards: state.cards
+      };
+
+      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const dateStr = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `ipass_flashcards_backup_${dateStr}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('バックアップファイルを保存しました');
+    }
+
+    function importDataJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (!data.groups || !data.cards) {
+            throw new Error('Invalid format');
+          }
+
+          showConfirmDialog(
+            'データの復元（上書き・統合）',
+            `グループ ${data.groups.length}件、カード ${data.cards.length}件を読み込みます。同じIDのデータは上書きされます。よろしいですか？`,
+            async () => {
+              for (const g of data.groups) await dbPut('groups', g);
+              for (const c of data.cards) await dbPut('cards', c);
+              await loadAllData();
+              closeBackupModal();
+              navigateToHome();
+              showToast('データを復元しました！');
+            }
+          );
+        } catch (err) {
+          showToast('バックアップファイルの形式が正しくありません');
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    /**
+     * ============================================================================
+     * ユーティリティ（画像ズーム・トースト・確認ダイアログ・XSS対策）
+     * ============================================================================
+     */
+    function openImageZoom(src) {
+      document.getElementById('zoomedImage').src = src;
+      document.getElementById('imageZoomModal').classList.remove('hidden');
+    }
+
+    function closeImageZoom() {
+      document.getElementById('imageZoomModal').classList.add('hidden');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMessage').textContent = msg;
+      toast.classList.remove('hidden');
+      toast.classList.add('toast-enter');
+      
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2600);
+    }
+
+    function showConfirmDialog(title, message, onConfirm) {
+      const modal = document.getElementById('confirmModal');
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmMessage').textContent = message;
+      modal.classList.remove('hidden');
+
+      const cancelBtn = document.getElementById('confirmCancelBtn');
+      const okBtn = document.getElementById('confirmOkBtn');
+
+      const cleanup = () => {
+        modal.classList.add('hidden');
+        cancelBtn.onclick = null;
+        okBtn.onclick = null;
+      };
+
+      cancelBtn.onclick = cleanup;
+      okBtn.onclick = async () => {
+        cleanup();
+        await onConfirm();
+      };
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // アプリ初期化
+    window.addEventListener('DOMContentLoaded', async () => {
+      try {
+        await initDB();
+        await seedInitialDataIfEmpty();
+        await loadAllData();
+        renderHomeView();
+        lucide.createIcons();
+      } catch (err) {
+        console.error('Initialization failed:', err);
+        showToast('データベースの初期化に失敗しました');
+      }
+    });
+  </script>
+</body>
+</html>
